@@ -1,4 +1,4 @@
-# XAL toolkit
+# epic-xal
 
 Rust CLI and optional local UI for Talon `xal` frames.
 
