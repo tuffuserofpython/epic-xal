@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>XAL lab</title>
+  <style>
+    :root {
+      --bg: #0e1116;
+      --panel: #171b22;
+      --line: #2a3140;
+      --text: #e8edf5;
+      --muted: #93a0b5;
+      --accent: #6ea8ff;
+      --ok: #3dd68c;
+      --bad: #ff6b7a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, Segoe UI, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 1rem 1.4rem;
+      border-bottom: 1px solid var(--line);
+    }
+    header h1 { font-size: 1.1rem; margin: 0; letter-spacing: .04em; }
+    .tabs { display: flex; gap: .4rem; }
+    .tabs button {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: .35rem .9rem;
+      cursor: pointer;
+    }
+    .tabs button.on { color: var(--text); border-color: var(--accent); }
+    main { max-width: 980px; margin: 0 auto; padding: 1.4rem; }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 1.1rem;
+    }
+    label { display: block; color: var(--muted); margin: .6rem 0 .3rem; font-size: .85rem; }
+    textarea, input[type=file] { width: 100%; }
+    textarea {
+      min-height: 140px;
+      background: #0e1116;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: .7rem;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: .85rem;
+    }
+    button.go {
+      margin-top: .8rem;
+      background: var(--accent);
+      color: #081018;
+      border: 0;
+      border-radius: 8px;
+      padding: .55rem 1rem;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .muted { color: var(--muted); }
+    .ok { color: var(--ok); }
+    .bad { color: var(--bad); }
+    pre {
+      overflow: auto;
+      background: #0e1116;
+      border-radius: 8px;
+      padding: .8rem;
+      font-size: .8rem;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { border-bottom: 1px solid var(--line); padding: .4rem .3rem; text-align: left; vertical-align: top; }
+    .hidden { display: none; }
+    ul { padding-left: 1.2rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>XAL lab</h1>
+    <nav class="tabs">
+      <button class="on" data-tab="xal">XAL</button>
+      <button data-tab="docs">Docs</button>
+    </nav>
+  </header>
+  <main>
+    <section id="tab-xal">
+      <div class="panel">
+        <p class="muted">Upload <code>talon_sdk.js</code> and <code>xal.txt</code>. Keys come from the SDK file. The frame is decrypted with those keys. A report compares this pair to the last upload.</p>
+        <label>talon_sdk.js</label>
+        <input id="sdk" type="file" accept=".js,text/javascript,application/javascript" />
+        <label>xal.txt</label>
+        <input id="xalfile" type="file" accept=".txt,text/plain" />
+        <button class="go" id="run">Analyze</button>
+        <p id="status" class="muted"></p>
+        <div id="report"></div>
+      </div>
+    </section>
+    <section id="tab-docs" class="hidden">
+      <div class="panel">
+        <h2>What XAL is</h2>
+        <p>Collector JSON records → FNV+length headers → 4-byte mixProbe tail → zlib → ChaCha20 → Base64.</p>
+        <h2>Shuffle</h2>
+        <p>There is <strong>no field shuffle</strong> in the SDK packer. Records stay in <code>field()</code> order. JSON keys stay in insertion order. mixProbe is a 32-bit checksum over those bytes (empty digest <code>0x034AF9D3</code>). It does not reorder data. ChaCha20 XOR is encryption of the compressed blob, reversible with the bundled key.</p>
+        <p>What looks like scramble: zlib + ChaCha20 ciphertext. After decrypt you get the original JSON sequence.</p>
+        <h2>Keys</h2>
+        <p>ChaCha20-256 key is 32 bytes (64 hex chars). Nonce is 12 bytes: <code>nonce_base XOR MT19937(floor(unix seconds))</code>. The extractor scans the SDK for ChaCha constants and nearby arrays, so a new bundle still works if that layout holds.</p>
+        <h2>Generate API</h2>
+        <p><code>POST /v1/generate</code> JSON body with every collector field:</p>
+        <table>
+          <tr><th>#</th><th>key</th><th>type</th></tr>
+          <tr><td>0</td><td>events</td><td>pointer arrays</td></tr>
+          <tr><td>1</td><td>environment</td><td>location, screen, …</td></tr>
+          <tr><td>2</td><td>probe_true</td><td>bool</td></tr>
+          <tr><td>3</td><td>timestamp</td><td>ISO string</td></tr>
+          <tr><td>4</td><td>probe_false</td><td>bool</td></tr>
+          <tr><td>5</td><td>navigator</td><td>UA fields</td></tr>
+          <tr><td>6</td><td>document</td><td>title, referrer</td></tr>
+          <tr><td>7</td><td>sd_recurse</td><td>object</td></tr>
+          <tr><td>8</td><td>session_metric</td><td>number</td></tr>
+          <tr><td>9</td><td>visitor</td><td>id / hashes</td></tr>
+          <tr><td>10</td><td>canvas</td><td>fingerprint</td></tr>
+          <tr><td>11</td><td>canvas_hash</td><td>string</td></tr>
+          <tr><td>12</td><td>reserved</td><td>null</td></tr>
+          <tr><td>13</td><td>timezone</td><td>offset, format</td></tr>
+          <tr><td>14</td><td>caller_stack_trace</td><td>object</td></tr>
+          <tr><td>—</td><td>unix_seconds</td><td>optional</td></tr>
+        </table>
+        <pre>curl -s HOST:PORT/v1/generate -H "content-type: application/json" -d @payload.json
+curl -s HOST:PORT/v1/analyze -F sdk=@samples/talon_sdk.js -F xal=@samples/xal.txt</pre>
+        <h2>CLI</h2>
+        <pre>xal extract
+xal decrypt
+xal generate
+xal serve --bind 127.0.0.1:3000</pre>
+      </div>
+    </section>
+  </main>
+  <script>
+    const tabs = document.querySelectorAll(".tabs button");
+    tabs.forEach((b) => b.addEventListener("click", () => {
+      tabs.forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      document.getElementById("tab-xal").classList.toggle("hidden", b.dataset.tab !== "xal");
+      document.getElementById("tab-docs").classList.toggle("hidden", b.dataset.tab !== "docs");
+    }));
+    document.getElementById("run").addEventListener("click", async () => {
+      const sdk = document.getElementById("sdk").files[0];
+      const xal = document.getElementById("xalfile").files[0];
+      const status = document.getElementById("status");
+      const report = document.getElementById("report");
+      status.textContent = "working…";
+      report.innerHTML = "";
+      if (!sdk || !xal) {
+        status.innerHTML = '<span class="bad">need both files</span>';
+        report.innerHTML = '<p class="muted">Choose talon_sdk.js and xal.txt, then Analyze.</p>';
+        return;
+      }
+      try {
+        const body = new FormData();
+        body.append("sdk", sdk, sdk.name);
+        body.append("xal", xal, xal.name);
+        const res = await fetch("/v1/analyze", { method: "POST", body });
+        const data = await res.json();
+        if (!data.ok) {
+          status.innerHTML = '<span class="bad">fetch failed</span>';
+          report.innerHTML = `<p class="bad">${esc(data.error || "error")}</p><p class="muted">${esc(data.why || "")}</p>`;
+          if (data.keys) report.innerHTML += `<pre>${esc(JSON.stringify(data.keys, null, 2))}</pre>`;
+          return;
+        }
+        status.innerHTML = data.only_keys_changed
+          ? '<span class="ok">payload unchanged — only keys/nonce/checksum moved</span>'
+          : '<span class="ok">decrypted</span>';
+        const keys = data.keys || {};
+        report.innerHTML = `
+          <h3>Keys</h3>
+          <table>
+            <tr><th>ChaCha20 key</th><td><code>${esc(keys.key)}</code></td></tr>
+            <tr><th>Nonce base</th><td><code>${esc(keys.nonce_base)}</code></td></tr>
+            <tr><th>Frame nonce</th><td><code>${esc(keys.nonce)}</code></td></tr>
+            <tr><th>Checksum</th><td><code>${esc(keys.checksum)}</code></td></tr>
+          </table>
+          <h3>Report</h3>
+          <ul>${(data.report || []).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+          <p class="muted">${esc(data.shuffle_note)}</p>
+          <h3>Records (${data.records})</h3>
+          <table>
+            <tr><th>#</th><th>kind</th><th>keys</th></tr>
+            ${(data.record_summaries || []).map((r) =>
+              `<tr><td>${r.index}</td><td>${esc(r.kind)}</td><td>${esc((r.keys || []).join(", "))}</td></tr>`
+            ).join("")}
+          </table>
+          <h3>Payload</h3>
+          <pre>${esc(JSON.stringify(data.payload, null, 2))}</pre>`;
+      } catch (err) {
+        status.innerHTML = '<span class="bad">request failed</span>';
+        report.innerHTML = `<p class="bad">${esc(String(err))}</p><p class="muted">Is xal serve running on this origin?</p>`;
+      }
+    });
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+  </script>
+</body>
+</html>
